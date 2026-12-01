@@ -1,25 +1,53 @@
 from collections.abc import Generator
 from contextlib import contextmanager
+from urllib.parse import urlparse
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from .config import settings
+from .config import is_local_url, settings
 from .models import Base
 
-DATABASE_URL = settings.DATABASE_URL
-if DATABASE_URL:
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True, echo=False)
-    connect_args = {}
-else:
-    sqlite_path = settings.BASE_DIR / "data" / "app.db"
+
+def _normalize_database_url(url: str) -> str:
+    """Ensure PostgreSQL URLs use an installed driver (psycopg or pg8000)."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
+def _build_engine():
+    raw_url = settings.DATABASE_URL
+    if raw_url:
+        db_url = _normalize_database_url(raw_url)
+        connect_args = {}
+        parsed = urlparse(db_url)
+        if db_url.startswith("postgresql+pg8000://") and not is_local_url(db_url):
+            connect_args["ssl_context"] = True
+        elif db_url.startswith("postgresql+psycopg://") and not is_local_url(db_url):
+            if "sslmode=" not in (parsed.query or ""):
+                connect_args["sslmode"] = "require"
+        return create_engine(
+            db_url,
+            pool_pre_ping=True,
+            pool_recycle=300,
+            connect_args=connect_args,
+            echo=False,
+        )
+
+    sqlite_path = settings.DATA_DIR / "app.db"
     sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(
+    return create_engine(
         f"sqlite:///{sqlite_path}",
         connect_args={"check_same_thread": False},
         echo=False,
     )
-    connect_args = {"check_same_thread": False}
+
+
+DATABASE_URL = _normalize_database_url(settings.DATABASE_URL) if settings.DATABASE_URL else ""
+engine = _build_engine()
 
 SessionLocal = sessionmaker(
     bind=engine,

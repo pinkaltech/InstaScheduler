@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 def _ffmpeg_executable() -> str:
-    configured_path = os.getenv("FFMPEG_PATH")
+    configured_path = (os.getenv("FFMPEG_PATH") or "").strip().strip('"').strip("'")
     if configured_path:
         if Path(configured_path).is_file():
             return configured_path
@@ -35,20 +35,27 @@ def extract_audio(video_path: Path, output_path: Path) -> Path:
         raise RuntimeError(f"FFmpeg audio extraction failed: {result.stderr}")
     return output_path
 
+
 def extract_frame(video_path: Path, output_path: Path, timestamp: str = "00:00:02") -> Path:
-    """Extract a single frame from video."""
+    """Extract a single frame from video, falling back to 0s for short clips."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    print(output_path)
-    cmd = [
-        _ffmpeg_executable(), "-y", "-ss", timestamp,
-        "-i", str(video_path), "-vframes", "1",
-        "-q:v", "2", str(output_path)
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    print(result)
-    if result.returncode != 0:
-        raise RuntimeError(f"FFmpeg frame extraction failed: {result.stderr}")
-    return output_path
+    ffmpeg_exe = _ffmpeg_executable()
+    timestamps = [timestamp] if timestamp == "00:00:00" else [timestamp, "00:00:00"]
+    last_stderr = ""
+
+    for ts in timestamps:
+        output_path.unlink(missing_ok=True)
+        cmd = [
+            ffmpeg_exe, "-y", "-ss", ts,
+            "-i", str(video_path), "-vframes", "1",
+            "-q:v", "2", str(output_path)
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        last_stderr = result.stderr
+        if result.returncode == 0 and output_path.is_file() and output_path.stat().st_size > 0:
+            return output_path
+
+    raise RuntimeError(f"FFmpeg frame extraction failed: {last_stderr or 'No frame produced'}")
 
 def process_reel_video(reel_id: int, video_path: Path, settings) -> dict:
     """

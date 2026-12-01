@@ -1,39 +1,62 @@
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 from dotenv import load_dotenv
 
 load_dotenv()
 
 
+def _clean_env(name: str, default: str = "") -> str:
+    return (os.getenv(name) or default).strip().strip('"').strip("'")
+
+
+def is_local_url(url: str) -> bool:
+    """Return True when a URL points to localhost or loopback."""
+    if not url:
+        return True
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return host in {"", "localhost", "127.0.0.1", "0.0.0.0", "::1"}
+
+
 class Settings:
     BASE_DIR: Path = Path(__file__).resolve().parent.parent
-    PUBLIC_BASE_URL: str = os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+    DATA_DIR: Path = Path(_clean_env("DATA_DIR") or str(BASE_DIR / "data")).expanduser()
+    PUBLIC_BASE_URL: str = (
+        _clean_env("PUBLIC_BASE_URL")
+        or _clean_env("RENDER_EXTERNAL_URL")
+        or _clean_env("INSTAGRAM_REDIRECT_URI")
+        or "http://127.0.0.1:8000"
+    ).rstrip("/")
 
-    DATABASE_URL: str = os.getenv("DATABASE_URL") or os.getenv("SUPABASE_DB_URL") or ""
-    print(f"Database URL: {DATABASE_URL}")
-    SUPABASE_URL: str = os.getenv("SUPABASE_URL", "")
-    SUPABASE_ANON_KEY: str = os.getenv("SUPABASE_ANON_KEY", "")
-    SUPABASE_SERVICE_ROLE_KEY: str = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    DATABASE_URL: str = _clean_env("DATABASE_URL") or _clean_env("SUPABASE_DB_URL")
+    SUPABASE_URL: str = _clean_env("SUPABASE_URL").rstrip("/")
+    SUPABASE_ANON_KEY: str = _clean_env("SUPABASE_ANON_KEY")
+    SUPABASE_SERVICE_ROLE_KEY: str = _clean_env("SUPABASE_SERVICE_ROLE_KEY")
+    SUPABASE_STORAGE_BUCKET: str = _clean_env("SUPABASE_STORAGE_BUCKET", "reels") or "reels"
 
-    IG_USER_ID: str = os.getenv("IG_USER_ID", "")
-    IG_ACCESS_TOKEN: str = os.getenv("IG_ACCESS_TOKEN", "")
-    IG_API_VERSION: str = os.getenv("IG_API_VERSION", "v26.0")
+    IG_USER_ID: str = _clean_env("IG_USER_ID")
+    IG_ACCESS_TOKEN: str = _clean_env("IG_ACCESS_TOKEN") or _clean_env("INSTAGRAM_ACCESS_TOKEN")
+    IG_API_VERSION: str = _clean_env("IG_API_VERSION", "v26.0") or "v26.0"
 
-    TAVILY_API_KEY: str = os.getenv("TAVILY_API_KEY", "")
-    LLM_API_KEY: str = os.getenv("LLM_API_KEY", "")
-    LLM_BASE_URL: str = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
-    LLM_MODEL: str = os.getenv("LLM_MODEL", "llama-3.1-8b-instant")
+    TAVILY_API_KEY: str = _clean_env("TAVILY_API_KEY")
+    LLM_API_KEY: str = _clean_env("LLM_API_KEY")
+    LLM_BASE_URL: str = _clean_env("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+    LLM_MODEL: str = _clean_env("LLM_MODEL", "llama-3.1-8b-instant")
 
-    WHISPER_MODEL: str = os.getenv("WHISPER_MODEL", "base")
-    WHISPER_LANGUAGE: str | None = os.getenv("WHISPER_LANGUAGE") or None
+    WHISPER_MODEL: str = _clean_env("WHISPER_MODEL", "base")
+    WHISPER_LANGUAGE: str | None = _clean_env("WHISPER_LANGUAGE") or None
 
-    POLLINATIONS_ENABLED: bool = os.getenv("POLLINATIONS_ENABLED", "false").lower() == "true"
+    POLLINATIONS_ENABLED: bool = _clean_env("POLLINATIONS_ENABLED", "false").lower() == "true"
 
-    UPLOAD_DIR: Path = BASE_DIR / "data" / "uploads"
-    PROCESSED_DIR: Path = BASE_DIR / "data" / "processed"
-    THUMBNAIL_DIR: Path = BASE_DIR / "data" / "thumbnails"
+    UPLOAD_DIR: Path = DATA_DIR / "uploads"
+    PROCESSED_DIR: Path = DATA_DIR / "processed"
+    THUMBNAIL_DIR: Path = DATA_DIR / "thumbnails"
 
     def __init__(self):
+        self.ensure_dirs()
+
+    def ensure_dirs(self):
         for d in (self.UPLOAD_DIR, self.PROCESSED_DIR, self.THUMBNAIL_DIR):
             d.mkdir(parents=True, exist_ok=True)
 

@@ -1,35 +1,36 @@
 """Run the Instagram Reel Scheduler backend."""
-import uvicorn
-import sys
 import os
+import sys
 from pathlib import Path
+import uvicorn
 
-# Add backend to path
-sys.path.insert(0, str(Path(__file__).parent))
+# Add project root to path
+BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR))
 
 if __name__ == "__main__":
-    # Check for .env
-    env_path = Path(__file__).parent.parent / ".env"
+    env_path = BASE_DIR / ".env"
     if env_path.exists():
         print(f"[INFO] Loading .env from {env_path}")
 
-    # Check requirements
-    req_path = Path(__file__).parent.parent / "requirements.txt"
+    req_path = BASE_DIR / "requirements.txt"
     if req_path.exists():
         print(f"[INFO] Requirements: {req_path}")
+
+    host = os.getenv("HOST", "0.0.0.0")
+    port = int(os.getenv("PORT", "8000"))
+    reload = os.getenv("RELOAD", "false").lower() == "true"
 
     print("=" * 50)
     print("Starting Instagram Reel Scheduler Backend")
     print("=" * 50)
-    print("Website: http://localhost:8000")
-    print("API Docs: http://localhost:8000/docs")
-    print("Admin: http://localhost:8000")
+    print(f"Listening on: http://{host}:{port}")
     print("=" * 50)
 
     uvicorn.run(
         "backend.app:app",
-        host="127.0.0.1",
-        port=8000,
-        reload=True,
+        host=host,
+        port=port,
+        reload=reload,
         access_log=True,
     )
