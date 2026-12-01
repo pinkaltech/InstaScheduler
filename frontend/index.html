@@ -226,8 +226,8 @@
           <input type="text" id="cfgLlmModel" value="llama-3.1-8b-instant">
         </div>
         <div class="form-group">
-          <label>Public Base URL (ngrok for testing)</label>
-          <input type="text" id="cfgPublicUrl" value="http://localhost:8000">
+          <label>Public Base URL (Render URL in prod, ngrok locally)</label>
+          <input type="text" id="cfgPublicUrl" value="">
         </div>
         <button class="btn btn-primary" style="width: 100%; margin-top: 16px;" onclick="saveConfig()">Save Config</button>
       </div>
@@ -316,23 +316,39 @@
       } catch (e) { toast(e.message, 'error'); }
     }
 
+    // ===== Helpers =====
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     // ===== Load Data =====
     async function loadProcess() {
-      const res = await api('/api/jobs');
-      reels = res.reels;
-      renderGrid('processGrid', reels.filter(r => r.status !== 'published'), 'process');
+      try {
+        const res = await api('/api/jobs');
+        reels = res.reels;
+        renderGrid('processGrid', reels.filter(r => r.status !== 'published'), 'process');
+      } catch (e) { toast(e.message, 'error'); }
     }
 
     async function loadSchedule() {
-      const res = await api('/api/jobs');
-      reels = res.reels;
-      renderGrid('scheduleGrid', reels.filter(r => ['ready', 'scheduled', 'publishing'].includes(r.status)), 'schedule');
+      try {
+        const res = await api('/api/jobs');
+        reels = res.reels;
+        renderGrid('scheduleGrid', reels.filter(r => ['ready', 'scheduled', 'publishing'].includes(r.status)), 'schedule');
+      } catch (e) { toast(e.message, 'error'); }
     }
 
     async function loadLibrary() {
-      const res = await api('/api/jobs');
-      reels = res.reels;
-      renderGrid('libraryGrid', reels, 'library');
+      try {
+        const res = await api('/api/jobs');
+        reels = res.reels;
+        renderGrid('libraryGrid', reels, 'library');
+      } catch (e) { toast(e.message, 'error'); }
     }
 
     function renderGrid(containerId, items, mode) {
@@ -341,25 +357,29 @@
         grid.innerHTML = `<div class="muted" style="grid-column: 1/-1; text-align: center; padding: 40px;">No reels${mode === 'process' ? ' to process' : mode === 'schedule' ? ' in the automatic queue' : ''}.</div>`;
         return;
       }
-      grid.innerHTML = items.map(r => `
-        <div class="reel-card" onclick="openDetail(${r.id})" style="cursor: pointer">
-          ${r.thumbnail ? `<img class="reel-thumb" src="${r.thumbnail}?t=${Date.now()}" alt="">` : '<div class="reel-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--muted)">🎬</div>'}
+      grid.innerHTML = items.map(r => {
+        const status = escapeHtml(r.status || 'pending');
+        const filename = escapeHtml(r.filename);
+        return `
+        <div class="reel-card" onclick="openDetail(${Number(r.id)})" style="cursor: pointer">
+          ${r.thumbnail ? `<img class="reel-thumb" src="${escapeHtml(r.thumbnail)}?t=${Date.now()}" alt="">` : '<div class="reel-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--muted)">🎬</div>'}
           <div class="reel-info">
-            <div class="reel-filename" title="${r.filename}">${r.filename}</div>
+            <div class="reel-filename" title="${filename}">${filename}</div>
             <div class="reel-status">
-              <span class="status-dot status-${r.status}"></span>
-              <span>${r.status.toUpperCase()}</span>
+              <span class="status-dot status-${status}"></span>
+              <span>${status.toUpperCase()}</span>
             </div>
-            ${mode === 'schedule' && r.scheduled_at ? `<div class="muted">${new Date(r.scheduled_at).toLocaleString()}</div>` : ''}
+            ${mode === 'schedule' && r.scheduled_at ? `<div class="muted">${escapeHtml(new Date(r.scheduled_at).toLocaleString())}</div>` : ''}
             <div class="reel-actions">
-              ${r.status === 'ready' ? `<button class="btn btn-success" onclick="event.stopPropagation(); publishNow(${r.id})">Publish</button>` : ''}
-              ${r.status === 'scheduled' ? `<button class="btn btn-secondary" onclick="event.stopPropagation(); openDetail(${r.id})">View</button>` : ''}
-              ${r.status === 'published' ? `<button class="btn btn-secondary" onclick="event.stopPropagation(); openDetail(${r.id})">View</button>` : ''}
-              ${r.status !== 'published' && r.status !== 'scheduled' ? `<button class="btn btn-secondary" onclick="event.stopPropagation(); openDetail(${r.id})">Details</button>` : ''}
+              ${r.status === 'ready' ? `<button class="btn btn-success" onclick="event.stopPropagation(); publishNow(${Number(r.id)})">Publish</button>` : ''}
+              ${r.status === 'scheduled' ? `<button class="btn btn-secondary" onclick="event.stopPropagation(); openDetail(${Number(r.id)})">View</button>` : ''}
+              ${r.status === 'published' ? `<button class="btn btn-secondary" onclick="event.stopPropagation(); openDetail(${Number(r.id)})">View</button>` : ''}
+              ${r.status !== 'published' && r.status !== 'scheduled' ? `<button class="btn btn-secondary" onclick="event.stopPropagation(); openDetail(${Number(r.id)})">Details</button>` : ''}
             </div>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     // ===== Actions =====
@@ -378,19 +398,19 @@
       if (!r) return;
       document.getElementById('detailTitle').textContent = r.filename;
       document.getElementById('detailBody').innerHTML = `
-        ${r.thumbnail ? `<img src="${r.thumbnail}?t=${Date.now()}" style="width:100%;border-radius:8px;margin-bottom:16px">` : ''}
-        <div class="mono"><strong>Status:</strong> ${r.status.toUpperCase()}</div>
-        ${r.topic ? `<div class="muted"><strong>Topic:</strong> ${r.topic}</div>` : ''}
-        ${r.hook ? `<div class="muted"><strong>Hook:</strong> ${r.hook}</div>` : ''}
-        ${r.caption ? `<div style="margin-top:12px;white-space:pre-wrap"><strong>Caption:</strong><br>${r.caption}</div>` : ''}
+        ${r.thumbnail ? `<img src="${escapeHtml(r.thumbnail)}?t=${Date.now()}" style="width:100%;border-radius:8px;margin-bottom:16px">` : ''}
+        <div class="mono"><strong>Status:</strong> ${escapeHtml((r.status || '').toUpperCase())}</div>
+        ${r.topic ? `<div class="muted"><strong>Topic:</strong> ${escapeHtml(r.topic)}</div>` : ''}
+        ${r.hook ? `<div class="muted"><strong>Hook:</strong> ${escapeHtml(r.hook)}</div>` : ''}
+        ${r.caption ? `<div style="margin-top:12px;white-space:pre-wrap"><strong>Caption:</strong><br>${escapeHtml(r.caption)}</div>` : ''}
         ${r.hashtags && r.hashtags.length ? `
           <div style="margin-top:12px"><strong>Hashtags:</strong>
-            <div class="hashtag-list">${r.hashtags.map(h => `<span class="hashtag">${h}</span>`).join('')}</div>
+            <div class="hashtag-list">${r.hashtags.map(h => `<span class="hashtag">${escapeHtml(h)}</span>`).join('')}</div>
           </div>` : ''}
-        ${r.scheduled_at ? `<div class="muted"><strong>Scheduled:</strong> ${new Date(r.scheduled_at).toLocaleString()}</div>` : ''}
-        ${r.published_at ? `<div class="muted"><strong>Published:</strong> ${new Date(r.published_at).toLocaleString()}</div>` : ''}
-        ${r.error ? `<div style="color:var(--error);margin-top:12px"><strong>Error:</strong> ${r.error}</div>` : ''}
-        ${r.id ? `<div class="muted mono">ID: ${r.id}</div>` : ''}
+        ${r.scheduled_at ? `<div class="muted"><strong>Scheduled:</strong> ${escapeHtml(new Date(r.scheduled_at).toLocaleString())}</div>` : ''}
+        ${r.published_at ? `<div class="muted"><strong>Published:</strong> ${escapeHtml(new Date(r.published_at).toLocaleString())}</div>` : ''}
+        ${r.error ? `<div style="color:var(--error);margin-top:12px"><strong>Error:</strong> ${escapeHtml(r.error)}</div>` : ''}
+        ${r.id ? `<div class="muted mono">ID: ${Number(r.id)}</div>` : ''}
       `;
       document.getElementById('detailModal').classList.add('open');
     }
@@ -407,25 +427,39 @@
       try {
         const res = await api('/api/config');
         document.getElementById('cfgIgUserId').value = res.IG_USER_ID || '';
-        document.getElementById('cfgIgToken').value = res.IG_ACCESS_TOKEN || '';
-        document.getElementById('cfgTavily').value = res.TAVILY_API_KEY || '';
-        document.getElementById('cfgLlmKey').value = res.LLM_API_KEY || '';
+
+        const tokenInput = document.getElementById('cfgIgToken');
+        tokenInput.value = '';
+        tokenInput.placeholder = res.IG_ACCESS_TOKEN ? `Configured (${res.IG_ACCESS_TOKEN}) — leave blank to keep` : 'EAA...';
+
+        const tavilyInput = document.getElementById('cfgTavily');
+        tavilyInput.value = '';
+        tavilyInput.placeholder = res.TAVILY_API_KEY ? `Configured (${res.TAVILY_API_KEY}) — leave blank to keep` : 'tvly-...';
+
+        const llmKeyInput = document.getElementById('cfgLlmKey');
+        llmKeyInput.value = '';
+        llmKeyInput.placeholder = res.LLM_API_KEY ? `Configured (${res.LLM_API_KEY}) — leave blank to keep` : 'gsk_...';
+
         document.getElementById('cfgLlmUrl').value = res.LLM_BASE_URL || 'https://api.groq.com/openai/v1';
         document.getElementById('cfgLlmModel').value = res.LLM_MODEL || 'llama-3.1-8b-instant';
-        document.getElementById('cfgPublicUrl').value = res.PUBLIC_BASE_URL || 'http://localhost:8000';
+        document.getElementById('cfgPublicUrl').value = res.PUBLIC_BASE_URL || window.location.origin;
       } catch (e) { toast(e.message, 'error'); }
     }
 
     async function saveConfig() {
       const payload = {
-        IG_USER_ID: document.getElementById('cfgIgUserId').value,
-        IG_ACCESS_TOKEN: document.getElementById('cfgIgToken').value,
-        TAVILY_API_KEY: document.getElementById('cfgTavily').value,
-        LLM_API_KEY: document.getElementById('cfgLlmKey').value,
-        LLM_BASE_URL: document.getElementById('cfgLlmUrl').value,
-        LLM_MODEL: document.getElementById('cfgLlmModel').value,
-        PUBLIC_BASE_URL: document.getElementById('cfgPublicUrl').value,
+        IG_USER_ID: document.getElementById('cfgIgUserId').value.trim(),
+        LLM_BASE_URL: document.getElementById('cfgLlmUrl').value.trim(),
+        LLM_MODEL: document.getElementById('cfgLlmModel').value.trim(),
+        PUBLIC_BASE_URL: document.getElementById('cfgPublicUrl').value.trim() || window.location.origin,
       };
+      const igToken = document.getElementById('cfgIgToken').value.trim();
+      if (igToken) payload.IG_ACCESS_TOKEN = igToken;
+      const tavily = document.getElementById('cfgTavily').value.trim();
+      if (tavily) payload.TAVILY_API_KEY = tavily;
+      const llmKey = document.getElementById('cfgLlmKey').value.trim();
+      if (llmKey) payload.LLM_API_KEY = llmKey;
+
       try {
         await api('/api/config', { method: 'POST', body: JSON.stringify(payload) });
         toast('Config saved', 'success');
